@@ -50,7 +50,7 @@ return [
     |
     */
 
-    'expiration' => (int) env('SANCTUM_EXPIRATION', 120), // Expiration automatique après 2 heures (120 minutes)
+    'expiration' => (int) env('SANCTUM_EXPIRATION', 60), // Expiration automatique après 1 heure (60 minutes)
 
     /*
     |--------------------------------------------------------------------------

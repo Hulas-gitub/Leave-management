@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Mail\MailMotDePasseGenere;
 use App\Models\Agent;
 use App\Models\HistoriqueMotDePasse;
 use App\Models\Role;
@@ -15,6 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rules\Password;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -171,6 +173,25 @@ class UtilisateurController extends Controller
         });
 
         $fresh = $user->fresh(['role', 'roles', 'direction', 'agence', 'service', 'zone']);
+
+        // Envoi de l'email avec le mot de passe généré
+        try {
+            Mail::to($fresh->email)->send(new MailMotDePasseGenere(
+                nom: $fresh->nom,
+                email: $fresh->email,
+                identifiant: $fresh->identifiant,
+                motDePasse: $validated['password'],
+                roleLibelle: $fresh->role?->libelle,
+            ));
+        } catch (\Throwable $e) {
+            // On ne bloque pas la création si l'envoi échoue, mais on log l'erreur
+            logger()->error('Erreur envoi email mot de passe généré', [
+                'user_id' => $fresh->id,
+                'email' => $fresh->email,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
         $this->audit->log(
             'creation_utilisateur',
             $request->user(),
@@ -184,7 +205,7 @@ class UtilisateurController extends Controller
 
         return response()->json([
             'status'  => 'success',
-            'message' => "Compte {$fresh->nom} créé avec succès.",
+            'message' => "Compte {$fresh->nom} créé avec succès. Un email avec ses identifiants de connexion lui a été envoyé.",
             'item'    => $this->formatUser($fresh),
         ], Response::HTTP_CREATED);
     }

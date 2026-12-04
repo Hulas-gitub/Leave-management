@@ -25,6 +25,7 @@ import {
 } from '@/api/admin/utilisateurs';
 import { extractApiError, isSgsEmail } from '@/api/auth';
 import { useLeave } from '@/utils/LeaveContext';
+import { useDebounce } from '@/utils/useDebounce';
 import { useDocumentTitle } from '@/utils/useDocumentTitle';
 
 const LIVE_SYNC_INTERVAL_MS = 15000;
@@ -71,10 +72,31 @@ export default function UtilisateursAdmin() {
     services: [],
     zones: [],
   });
-  const [query, setQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState('Tous');
-  const [statusFilter, setStatusFilter] = useState('Tous');
-  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('admin_utilisateurs_query') || '';
+    }
+    return '';
+  });
+  const debouncedQuery = useDebounce(query, 150);
+  const [roleFilter, setRoleFilter] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('admin_utilisateurs_roleFilter') || 'Tous';
+    }
+    return 'Tous';
+  });
+  const [statusFilter, setStatusFilter] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('admin_utilisateurs_statusFilter') || 'Tous';
+    }
+    return 'Tous';
+  });
+  const [page, setPage] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return parseInt(localStorage.getItem('admin_utilisateurs_page') || '1', 10);
+    }
+    return 1;
+  });
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -86,39 +108,82 @@ export default function UtilisateursAdmin() {
   const [selectedUser, setSelectedUser] = useState(null);
 
   const loadUsers = useCallback(async ({ silent = false } = {}) => {
-    if (silent) setSyncing(true);
-    else setLoading(true);
-
-    try {
-      const res = await fetchAdminUtilisateurs({
-        q: query.trim() || undefined,
-        role: roleFilter !== 'Tous' ? roleFilter : undefined,
-        statut: statusFilter !== 'Tous' ? statusFilter : undefined,
-        page,
-        per_page: 10,
-      });
-      setItems(res.items || []);
-      setMeta(res.meta || { current_page: 1, last_page: 1, per_page: 10, total: 0 });
-      if (res.options) {
-        setOptions(res.options);
-      }
-    } catch (err) {
-      if (!silent) {
+    if (silent) {
+      // Mode silencieux : on ne montre aucun loader, on met juste à jour les données
+      try {
+        const res = await fetchAdminUtilisateurs({
+          q: debouncedQuery.trim() || undefined,
+          role: roleFilter !== 'Tous' ? roleFilter : undefined,
+          statut: statusFilter !== 'Tous' ? statusFilter : undefined,
+          page,
+          per_page: 10,
+        });
+        setItems(res.items || []);
+        setMeta(res.meta || { current_page: 1, last_page: 1, per_page: 10, total: 0 });
+        if (res.options) {
+          setOptions(res.options);
+        }
+      } catch (err) {
+        // En mode silencieux, on notifie quand même en cas d'erreur
         notify(extractApiError(err, 'Impossible de charger les utilisateurs.'), 'error');
       }
-    } finally {
-      setLoading(false);
-      setSyncing(false);
+    } else {
+      // Mode normal : on montre le loader
+      setLoading(true);
+      try {
+        const res = await fetchAdminUtilisateurs({
+          q: debouncedQuery.trim() || undefined,
+          role: roleFilter !== 'Tous' ? roleFilter : undefined,
+          statut: statusFilter !== 'Tous' ? statusFilter : undefined,
+          page,
+          per_page: 10,
+        });
+        setItems(res.items || []);
+        setMeta(res.meta || { current_page: 1, last_page: 1, per_page: 10, total: 0 });
+        if (res.options) {
+          setOptions(res.options);
+        }
+      } catch (err) {
+        notify(extractApiError(err, 'Impossible de charger les utilisateurs.'), 'error');
+      } finally {
+        setLoading(false);
+      }
     }
-  }, [query, roleFilter, statusFilter, page, notify]);
+  }, [debouncedQuery, roleFilter, statusFilter, page, notify]);
+
+  // Persistance des filtres dans localStorage
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('admin_utilisateurs_query', query);
+    }
+  }, [query]);
 
   useEffect(() => {
-    const debounce = setTimeout(() => {
-      loadUsers();
-    }, 200);
-    return () => clearTimeout(debounce);
-  }, [loadUsers]);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('admin_utilisateurs_roleFilter', roleFilter);
+    }
+  }, [roleFilter]);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('admin_utilisateurs_statusFilter', statusFilter);
+    }
+  }, [statusFilter]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('admin_utilisateurs_page', String(page));
+    }
+  }, [page]);
+
+  // Chargement initial + rechargement quand la recherche/filtres changent (silencieux pour la recherche)
+  useEffect(() => {
+    // Si c'est une recherche (query non vide), on charge en silence
+    const isSearch = debouncedQuery.trim() !== '';
+    loadUsers({ silent: isSearch });
+  }, [debouncedQuery, roleFilter, statusFilter, page]);
+
+  // Synchronisation temps réel
   useEffect(() => {
     const timer = setInterval(() => loadUsers({ silent: true }), LIVE_SYNC_INTERVAL_MS);
     const onFocus = () => loadUsers({ silent: true });
@@ -135,6 +200,7 @@ export default function UtilisateursAdmin() {
     setFormState({
       ...EMPTY_FORM,
       role_code: options.roles?.[0]?.code || 'gestionnaire',
+      password: generateStrongPassword(), // Génère automatiquement un mot de passe fort
     });
     setModalOpen(true);
   };
@@ -192,7 +258,7 @@ export default function UtilisateursAdmin() {
         notify(res?.message || 'Compte mis à jour avec succès.', 'success');
       } else {
         const res = await createAdminUtilisateur(payload);
-        notify(res?.message || 'Compte créé avec succès.', 'success');
+        notify(res?.message || 'Compte créé avec succès. Un email avec les identifiants a été envoyé à l\'utilisateur.', 'success');
       }
 
       closeModal();

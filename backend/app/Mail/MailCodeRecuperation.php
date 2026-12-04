@@ -71,13 +71,9 @@ class MailCodeRecuperation extends Mailable
         $ipSafe    = e($this->adresseIp ?: 'Non renseignée');
         $loginUrl  = "{$reactUrl}/connexion";
 
-        $logoB64  = $this->encodeLogoBase64();
-        $logoMain = $logoB64
-            ? "<img src=\"data:image/png;base64,{$logoB64}\" height=\"42\" alt=\"LEAVE\" style=\"display:block;border:0;max-width:140px;object-fit:contain;\">"
-            : $this->svgLogo(36, 43, $accent);
-        $logoFoot = $logoB64
-            ? "<img src=\"data:image/png;base64,{$logoB64}\" height=\"24\" alt=\"LEAVE\" style=\"display:block;border:0;opacity:0.65;max-width:90px;object-fit:contain;\">"
-            : $this->svgLogo(24, 29, '#999999');
+        // Logo SVG embarqué directement (léger et toujours disponible)
+        $logoMain = $this->svgLogo(36, 43, $accent);
+        $logoFoot = $this->svgLogo(24, 29, '#999999');
 
         return <<<HTML
 <!DOCTYPE html>
@@ -272,20 +268,6 @@ HTML;
   <div style="font-size:13px;font-weight:600;color:#111111;">{$value}</div>
 </div>
 HTML;
-    }
-
-    private function encodeLogoBase64(): ?string
-    {
-        $path = public_path('leav-logo.png');
-        // Évite d'alourdir l'email si le PNG dépasse 50 Ko (Gmail/Outlook tronquent les emails > 102 Ko)
-        if (!file_exists($path) || filesize($path) > 51200) {
-            return null;
-        }
-        try {
-            return base64_encode(file_get_contents($path));
-        } catch (\Throwable) {
-            return null;
-        }
     }
 
     private function svgLogo(int $w, int $h, string $iconColor = '#087a3b'): string

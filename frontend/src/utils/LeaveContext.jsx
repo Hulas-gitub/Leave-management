@@ -38,15 +38,38 @@ export function LeaveProvider({ children }) {
     const [authUser, setAuthUser] = useState(() => getStoredUser());
     const [role, setRole] = useState(() => detectedRole ?? (getStoredUser()?.primary_role ? mapBackendRole(getStoredUser().primary_role) : 'Administrateur'));
     const [loginRole, setLoginRole] = useState(() => (getStoredUser()?.primary_role ? mapBackendRole(getStoredUser().primary_role) : 'Administrateur'));
-    const [dark, setDark] = useState(false);
 
+    // Charger le thème depuis localStorage spécifique à l'utilisateur
+    const [dark, setDark] = useState(() => {
+        const userId = getStoredUser()?.id;
+        if (userId) {
+            const savedTheme = localStorage.getItem(`leave_theme_${userId}`);
+            return savedTheme === 'dark';
+        }
+        return false;
+    });
+
+    // Appliquer le thème au DOM et le sauvegarder
     useEffect(() => {
         document.documentElement.classList.toggle('theme-dark', dark);
         document.body.classList.toggle('theme-dark', dark);
-    }, [dark]);
+
+        // Sauvegarder le thème spécifique à l'utilisateur
+        const userId = authUser?.id;
+        if (userId) {
+            localStorage.setItem(`leave_theme_${userId}`, dark ? 'dark' : 'light');
+        }
+    }, [dark, authUser?.id]);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-    const [requests, setRequests] = useState(initialRequests);
-    const [agents, setAgents] = useState(agentsSeed);
+    const [requests, setRequests] = useState(() => {
+        // Initialiser avec un tableau vide pour un chargement plus rapide
+        // Les données de démo seront chargées à la demande si nécessaire
+        return [];
+    });
+    const [agents, setAgents] = useState(() => {
+        // Initialiser avec un tableau vide pour un chargement plus rapide
+        return [];
+    });
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState('Toutes');
     const [modal, setModal] = useState(null);
@@ -68,20 +91,12 @@ export function LeaveProvider({ children }) {
     });
     const [month, setMonth] = useState(11);
     const [year, setYear] = useState(2026);
-    const [sessions, setSessions] = useState([
-        { id: 'session-demo-1', name: 'Marie Moussavou', email: 'marie.moussavou@leave.ga', role: 'DRH', browser: 'Chrome · Windows', device: 'Ordinateur · Libreville', connectedAt: '27 nov. 2026 · 08:12', durationSeconds: 12540, status: 'En ligne' },
-        { id: 'session-demo-2', name: 'Paul Ndong', email: 'paul.ndong@leave.ga', role: 'Gestionnaire des congés', browser: 'Firefox · Windows', device: 'Ordinateur · Libreville', connectedAt: '27 nov. 2026 · 08:46', durationSeconds: 8420, status: 'En ligne' },
-        { id: 'session-demo-3', name: 'Éric Bivigou', email: 'eric.bivigou@leave.ga', role: 'Chef de service', browser: 'Safari · macOS', device: 'Ordinateur · Libreville', connectedAt: '27 nov. 2026 · 07:58', durationSeconds: 16100, status: 'Déconnecté' },
-    ]);
+    const [sessions, setSessions] = useState([]);
     const [customHolidays, setCustomHolidays] = useState([]);
     const [holidayForm, setHolidayForm] = useState({ date: '', label: '' });
     const [editingHolidayDate, setEditingHolidayDate] = useState(null);
     const [importProcessed, setImportProcessed] = useState(false);
-    const [auditEvents, setAuditEvents] = useState([
-        { id: 'audit-request-create', actor: 'Paul Ndong', actorRole: 'Gestionnaire des congés', actorEmail: 'paul.ndong@leave.ga', action: 'a créé la demande CG-2026-0851', target: 'CG-2026-0851', timestamp: '27/11/2026 09:14:32', category: 'Modification', operation: 'create', snapshot: [{ field: 'Agent concerné', value: 'Sylvie Obame' }, { field: 'Direction', value: 'Commercial' }, { field: 'Nature du congé', value: 'Congé annuel' }, { field: 'Date de réception', value: '27/11/2026' }, { field: 'Date de départ', value: '14/12/2026' }, { field: 'Durée (jours ouvrables)', value: '6' }, { field: 'Statut', value: 'À valider · niveau 1' }], changes: [] },
-        { id: 'audit-request-update', actor: 'Éric Bivigou', actorRole: 'Chef de service', actorEmail: 'eric.bivigou@leave.ga', action: 'a validé au niveau 1 CG-2026-0842', target: 'CG-2026-0842', timestamp: '27/11/2026 10:02:11', category: 'Modification', operation: 'update', snapshot: [], changes: [{ field: 'Statut', before: 'À valider · niveau 1', after: 'En attente DRH' }] },
-        { id: 'audit-dashboard-view', actor: 'Marie Moussavou', actorRole: 'DRH', actorEmail: 'marie.moussavou@leave.ga', action: 'a consulté le tableau de bord', timestamp: '27/11/2026 08:58:04', category: 'Activité', operation: 'access', snapshot: [], changes: [] },
-    ]);
+    const [auditEvents, setAuditEvents] = useState([]);
     const [planningNotes, setPlanningNotes] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
     const [uploaded, setUploaded] = useState(false);
@@ -90,8 +105,10 @@ export function LeaveProvider({ children }) {
     useEffect(() => {
         const isProtectedRoute = location.pathname.toLowerCase().startsWith('/navigation');
         const token = getStoredToken();
+        const storedUser = getStoredUser();
 
-        if (isProtectedRoute && !token) {
+        // Ne rediriger vers login que si on n'a ni token ni utilisateur en cache
+        if (isProtectedRoute && !token && !storedUser) {
             navigate('/', { replace: true });
             return;
         }
@@ -112,26 +129,45 @@ export function LeaveProvider({ children }) {
     }, [detectedRole, location.pathname, authUser]);
 
     // Refresh authenticated user profile from Laravel when token exists
+    // Ne recharger que si les données stockées sont absentes ou obsolètes (> 5 min)
     useEffect(() => {
-        if (!getStoredToken()) return;
+        const token = getStoredToken();
+        if (!token) return;
+
+        const storedUser = getStoredUser();
+        const userAge = storedUser?.stored_at ? Date.now() - new Date(storedUser.stored_at).getTime() : Infinity;
+        const shouldRefresh = !storedUser || userAge > 5 * 60 * 1000; // 5 minutes
+
+        if (!shouldRefresh) {
+            // Utiliser les données en cache si elles sont fraîches
+            if (storedUser.primary_role && !detectedRole) {
+                const mapped = mapBackendRole(storedUser.primary_role);
+                setRole(mapped);
+                setLoginRole(mapped);
+            }
+            return;
+        }
+
         let cancelled = false;
 
         fetchCurrentUser()
             .then((data) => {
                 if (cancelled || !data?.user) return;
-                setAuthUser(data.user);
+                // Ajouter timestamp pour le cache
+                const userWithTimestamp = { ...data.user, stored_at: new Date().toISOString() };
+                localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userWithTimestamp));
+                setAuthUser(userWithTimestamp);
                 if (data.user.primary_role && !detectedRole) {
                     const mapped = mapBackendRole(data.user.primary_role);
                     setRole(mapped);
                     setLoginRole(mapped);
                 }
             })
-            .catch(() => {
+            .catch((err) => {
                 if (cancelled) return;
-                setAuthUser(null);
-                if (location.pathname.toLowerCase().startsWith('/navigation')) {
-                    navigate('/', { replace: true });
-                }
+                // Ne plus déconnecter automatiquement en cas d'erreur
+                // L'utilisateur reste connecté avec les données en cache
+                console.warn('Erreur lors du rafraîchissement du profil (connexion maintenue):', err);
             });
 
         return () => {

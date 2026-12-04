@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\JournalAuditController;
 use App\Http\Controllers\Admin\OrganisationController;
+use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\UtilisateurController;
 use App\Http\Controllers\Admin\VueGlobaleController;
 use App\Http\Controllers\Auth\AuthController;
@@ -92,6 +93,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::put('/organisation/zones/{code}', [OrganisationController::class, 'updateZone']);
         Route::post('/organisation/postes', [OrganisationController::class, 'storePoste']);
         Route::put('/organisation/postes/{id}', [OrganisationController::class, 'updatePoste']);
+
+        // Gestion des sessions utilisateurs
+        Route::get('/sessions', [SessionController::class, 'index']);
+        Route::post('/sessions/{sessionId}/revoke', [SessionController::class, 'revoke']);
+        Route::post('/sessions/utilisateur/{userId}/revoke-all', [SessionController::class, 'revokeAllForUser']);
     });
 
     // Espace 2 : Direction des Ressources Humaines (DRH)

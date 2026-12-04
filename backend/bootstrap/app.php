@@ -23,10 +23,16 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Enregistre les middlewares de sécurité (compte actif, contrôle des 7 rôles, droits fins)
         $middleware->alias([
-            'active'     => \App\Http\Middleware\EnsureAccountIsActive::class,
-            'role'       => \App\Http\Middleware\CheckRole::class,
-            'permission' => \App\Http\Middleware\CheckPermission::class,
+            'active'             => \App\Http\Middleware\EnsureAccountIsActive::class,
+            'role'               => \App\Http\Middleware\CheckRole::class,
+            'permission'         => \App\Http\Middleware\CheckPermission::class,
+            'update.last.activity' => \App\Http\Middleware\UpdateLastActivity::class,
         ]);
+
+        // Appliquer le middleware de mise à jour d'activité à toutes les routes API authentifiées
+        $middleware->group('api', function (Middleware $middleware) {
+            $middleware->append('update.last.activity');
+        });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

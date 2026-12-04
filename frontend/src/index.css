@@ -4773,6 +4773,19 @@ button:disabled {
   transition: transform .3s ease;
 }
 
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ==========================================================================
    PAGE NOUVEAU MOT DE PASSE (NewPassword)
    ========================================================================== */

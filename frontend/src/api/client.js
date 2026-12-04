@@ -26,10 +26,13 @@ api.interceptors.response.use(
   (error) => {
     const status = error?.response?.status;
     const url = error?.config?.url || '';
-    if (status === 401 && !url.includes('/api/auth/login')) {
-      localStorage.removeItem(AUTH_TOKEN_KEY);
-      localStorage.removeItem(AUTH_USER_KEY);
-    }
+    // Ne plus supprimer automatiquement le token sur 401
+    // Cela causait des déconnexions intempestives au rafraîchissement de page
+    // La déconnexion est gérée manuellement par l'utilisateur via le bouton logout
+    // if (status === 401 && !url.includes('/api/auth/login')) {
+    //   localStorage.removeItem(AUTH_TOKEN_KEY);
+    //   localStorage.removeItem(AUTH_USER_KEY);
+    // }
     return Promise.reject(error);
   }
 );

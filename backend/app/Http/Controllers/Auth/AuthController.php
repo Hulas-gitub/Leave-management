@@ -28,7 +28,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AuthController extends Controller
 {
-    public const TOKEN_TTL_MINUTES = 120; // 2 heures
+    public const TOKEN_TTL_MINUTES = 60; // 1 heure
     public const MAX_LOGIN_ATTEMPTS = 5;
     public const LOCKOUT_MINUTES = 15;
     public const OTP_TTL_MINUTES = 10;
@@ -702,11 +702,25 @@ class AuthController extends Controller
     }
 
     /**
-     * Crée le token Sanctum (validité 2h) + la session applicative dans `sessions_utilisateur`.
+     * Crée le token Sanctum (validité 1h) + la session applicative dans `sessions_utilisateur`.
+     * Révoque automatiquement les anciennes sessions du même utilisateur pour éviter les doublons.
      */
     protected function issueSessionAndToken(Utilisateur $user, Request $request): array
     {
         $expiresAt = now()->addMinutes(self::TOKEN_TTL_MINUTES);
+
+        // Révoquer toutes les anciennes sessions actives de cet utilisateur
+        SessionUtilisateur::query()
+            ->where('utilisateur_id', $user->id)
+            ->whereNull('revoquee_le')
+            ->update([
+                'revoquee_le'  => now(),
+                'revoquee_par' => $user->id, // Révoqué par l'utilisateur lui-même lors de la nouvelle connexion
+            ]);
+
+        // Supprimer les anciens tokens Sanctum
+        $user->tokens()->delete();
+
         $newToken = $user->createToken('leave-spa', ['*'], $expiresAt);
 
         $user->forceFill([
